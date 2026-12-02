@@ -61,7 +61,7 @@ shortTitleToggle.addEventListener("change", () => {
 // --------------------------------------------------
 
 const ALL_KEYS = [
-    "liberationStatus", "medalsSpent",
+    "liberationStatus", "medalsSpent", "customWarbonds",
     "theme", "showTitle", "showShortTitle", "showMedals",
     "cardSize", "sort", "view",
     "typeFilter", "libFilter",
@@ -71,7 +71,7 @@ const ALL_KEYS = [
 
 // Keys whose localStorage values are JSON strings that
 // should be parsed for export and re-stringified on import.
-const JSON_KEYS = ["liberationStatus", "medalsSpent", "typeFilter", "libFilter"];
+const JSON_KEYS = ["liberationStatus", "medalsSpent", "customWarbonds", "typeFilter", "libFilter"];
 
 document.getElementById("exportData").addEventListener("click", () => {
     const data = {};
@@ -108,6 +108,11 @@ importFile.addEventListener("change", e => {
             // — Medals spent —
             if (data.medalsSpent != null) {
                 localStorage.setItem("medalsSpent", JSON.stringify(data.medalsSpent));
+            }
+
+            // — Custom Warbonds —
+            if (data.customWarbonds != null) {
+                localStorage.setItem("customWarbonds", JSON.stringify(data.customWarbonds));
             }
 
             // — Theme —
@@ -223,9 +228,9 @@ document.getElementById("clearStorage").addEventListener("click", () => {
 document.getElementById("viewAliases").addEventListener("click", async () => {
     let warbonds;
     try {
-        warbonds = await fetch("./app/warbonds.json").then(r => r.json());
+        warbonds = await loadWarbonds();
     } catch {
-        alert("Could not load warbond data.");
+        window.showNotice({ tag: "Intel", message: "Could not load warbond data." });
         return;
     }
 
@@ -252,8 +257,7 @@ document.getElementById("viewAliases").addEventListener("click", async () => {
 document.getElementById("viewProfile").addEventListener("click", async () => {
     let totalWarbonds = 0;
     try {
-        const data = await fetch("./app/warbonds.json").then(r => r.json());
-        totalWarbonds = data.length;
+        totalWarbonds = (await loadWarbonds()).length;
     } catch { /* unliberated will show as — */ }
 
     const liberation = JSON.parse(localStorage.getItem("liberationStatus") || "{}");

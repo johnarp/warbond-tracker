@@ -544,12 +544,35 @@ input[type="checkbox"]:checked::after {
     position: relative;
 }
 
-.image-wrapper img {
+.image-wrapper img,
+.cover-placeholder {
     aspect-ratio: 2048 / 1024;
     display: block;
     width: 100%;
+    object-fit: cover;
     transition: filter 0.15s;
 }
+
+/* Shown for custom Warbonds without a (working) cover image */
+.cover-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    text-align: center;
+    background: repeating-linear-gradient(
+        45deg,
+        var(--color-background-secondary) 0 12px,
+        var(--color-background) 12px 24px
+    );
+    color: var(--color-text-secondary);
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+}
+
+.card.liberated .cover-placeholder { filter: brightness(0.4); }
 
 /* CRT scanline on images — stronger so the hover-off contrast is noticeable */
 .image-wrapper::after {
@@ -1194,7 +1217,8 @@ html.backdrop .settings-section-header {
     gap: 0.5rem;
 }
 
-.medals-input {
+.medals-input,
+.form-input {
     background: transparent;
     border: 1px solid rgba(255, 255, 255, 0.2);
     color: var(--color-primary);
@@ -1210,15 +1234,90 @@ html.backdrop .settings-section-header {
 }
 
 .medals-input::-webkit-inner-spin-button,
-.medals-input::-webkit-outer-spin-button {
+.medals-input::-webkit-outer-spin-button,
+.form-input::-webkit-inner-spin-button,
+.form-input::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
 }
 
-.medals-input:focus {
+.medals-input:focus,
+.form-input:focus {
     outline: none;
     border-color: var(--color-primary);
 }
+
+/* --------------------------------------------------
+   CUSTOM WARBOND FORM
+   Reuses the warbond modal layout; .form-input shares
+   the medals input look but fills the row.
+-------------------------------------------------- */
+.form-input {
+    width: 100%;
+    text-align: left;
+    color: var(--color-text);
+    font-weight: 600;
+    color-scheme: dark;
+}
+
+.form-input::placeholder {
+    color: var(--color-text-secondary);
+    opacity: 0.6;
+}
+
+.cover-drop {
+    aspect-ratio: 2 / 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    border: 1px dashed rgba(255, 255, 255, 0.2);
+    color: var(--color-text-secondary);
+    cursor: pointer;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-align: center;
+    text-transform: uppercase;
+    overflow: hidden;
+    position: relative;
+}
+
+.cover-drop:hover,
+.cover-drop:focus,
+.cover-drop.dragging {
+    outline: none;
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+}
+
+.cover-drop img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.cover-controls {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+}
+
+.cover-controls .status-option {
+    flex-shrink: 0;
+    width: auto;
+}
+
+.form-error {
+    color: #ff5a5a;
+    font-size: 0.8rem;
+    font-weight: 600;
+    margin: 0.75rem 0 0;
+}
+
+.form-error:empty { display: none; }
 
 .medals-sep {
     font-size: 0.9rem;
@@ -1270,6 +1369,11 @@ html.backdrop .settings-section-header {
 
 #warbonds-grid.grid-list .stamp {
     display: none;
+}
+
+/* Title overlay already shows the name in list view */
+#warbonds-grid.grid-list .cover-placeholder {
+    font-size: 0;
 }
 
 #warbonds-grid.grid-list .card.liberated::after {

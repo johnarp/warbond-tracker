@@ -31,6 +31,7 @@ const typeBtn = document.getElementById("typeBtn");
 const libBtn  = document.getElementById("libBtn");
 const sizeBtn = document.getElementById("sizeBtn");
 const viewBtn = document.getElementById("viewBtn");
+const addBtn  = document.getElementById("addBtn");
 
 // Reflect persisted filter-active state on buttons immediately
 typeBtn.classList.toggle("active", typeActive.size > 0);
@@ -50,11 +51,8 @@ const SORT_OPTIONS = [
     { value: "medals-desc",  label: "Most Left"         },
 ];
 
-const TYPE_OPTIONS = [
-    { value: "standard",  label: "Standard"  },
-    { value: "premium",   label: "Premium"   },
-    { value: "legendary", label: "Legendary" },
-];
+// Types are defined once in views.js (WARBOND_TYPES)
+const TYPE_OPTIONS = WARBOND_TYPES.map(t => ({ value: t.toLowerCase(), label: t }));
 
 const LIB_OPTIONS = [
     { value: "liberated",   label: "Liberated"   },
@@ -76,15 +74,19 @@ const VIEW_OPTIONS = [
 // --------------------------------------------------
 // DATA
 // --------------------------------------------------
-fetch("./app/warbonds.json")
-    .then(r => r.json())
-    .then(data => {
-        warbonds = data;
-        applyCardSize(sizeValue);
-        applyView(viewValue);
-        render();
-        if (!window.matchMedia("(pointer: coarse)").matches) searchInput?.focus();
-    });
+loadWarbonds().then(data => {
+    warbonds = data;
+    applyCardSize(sizeValue);
+    applyView(viewValue);
+    render();
+    if (!window.matchMedia("(pointer: coarse)").matches) searchInput?.focus();
+});
+
+// Re-read official + custom Warbonds after a custom one changes
+async function reloadWarbonds() {
+    warbonds = await loadWarbonds();
+    render();
+}
 
 // --------------------------------------------------
 // GENERIC CONTROL POPUP
@@ -233,10 +235,7 @@ function createCard(item) {
     const imageWrapper = document.createElement("div");
     imageWrapper.className = "image-wrapper";
 
-    const img = document.createElement("img");
-    img.src     = item.cover;
-    img.alt     = item.title;
-    img.loading = "lazy";
+    const img = createCover(item);
 
     const stamp = document.createElement("div");
     stamp.className   = "stamp";
@@ -272,6 +271,22 @@ function createCard(item) {
     card.addEventListener("click", () => showWarbondModal(item));
 
     return card;
+}
+
+// Cover image, or a placeholder when a custom Warbond
+// has no image or its linked image fails to load.
+function createCover(item) {
+    const placeholder = document.createElement("div");
+    placeholder.className   = "cover-placeholder";
+    placeholder.textContent = item.title;
+    if (!item.cover) return placeholder;
+
+    const img = document.createElement("img");
+    img.src     = item.cover;
+    img.alt     = item.title;
+    img.loading = "lazy";
+    img.addEventListener("error", () => img.replaceWith(placeholder), { once: true });
+    return img;
 }
 
 // --------------------------------------------------
@@ -380,9 +395,310 @@ function showWarbondModal(item) {
         container.appendChild(medalsRow);
     }
 
-    window.showModal({
+    // — Custom Warbond section (edit / delete) —
+    if (item.custom) {
+        const customLabel = document.createElement("div");
+        customLabel.className   = "warbond-modal-section-label";
+        customLabel.textContent = "Custom Warbond";
+        container.appendChild(customLabel);
+
+        const customRow = document.createElement("div");
+        customRow.className = "warbond-modal-status-row";
+
+        const editBtn = document.createElement("button");
+        editBtn.className   = "status-option";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", () => {
+            overlay.remove();
+            showWarbondForm(item);
+        });
+
+        const deleteBtn = document.createElement("button");
+        deleteBtn.className   = "status-option";
+        deleteBtn.textContent = "Delete";
+        deleteBtn.addEventListener("click", () => {
+            overlay.remove();
+            confirmDeleteCustom(item);
+        });
+
+        customRow.append(editBtn, deleteBtn);
+        container.appendChild(customRow);
+    }
+
+    const overlay = window.showModal({
         tag:     (item.short && localStorage.getItem("showShortTitle") === "true") ? item.short : item.title,
         content: container,
+    });
+}
+
+// --------------------------------------------------
+// CUSTOM WARBOND FORM
+// Lets users add Warbonds the site doesn't have yet.
+// Pass an existing custom item to edit it instead.
+// The cover image is optional and can be a link, a
+// pasted image (Ctrl+V), a dropped file, or an upload.
+// Uploaded/pasted images are shrunk and stored as a
+// data URL so they fit in localStorage.
+// --------------------------------------------------
+addBtn.addEventListener("click", () => showWarbondForm());
+
+const COVER_MAX_WIDTH = 1024;
+
+// Small helper: section label + field, appended to parent
+function addField(parent, label, field) {
+    const l = document.createElement("div");
+    l.className   = "warbond-modal-section-label";
+    l.textContent = label;
+    parent.append(l, field);
+    return field;
+}
+
+function makeInput(type, value, placeholder) {
+    const input = document.createElement("input");
+    input.type        = type;
+    input.className   = "form-input";
+    input.value       = value ?? "";
+    input.placeholder = placeholder || "";
+    input.autocomplete = "off";
+    return input;
+}
+
+// Resize an image file and return it as a JPEG data URL
+function imageFileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            const scale  = Math.min(1, COVER_MAX_WIDTH / img.naturalWidth);
+            const canvas = document.createElement("canvas");
+            canvas.width  = Math.round(img.naturalWidth  * scale);
+            canvas.height = Math.round(img.naturalHeight * scale);
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            URL.revokeObjectURL(url);
+            resolve(canvas.toDataURL("image/jpeg", 0.85));
+        };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(); };
+        img.src = url;
+    });
+}
+
+function showWarbondForm(existing = null) {
+    document.querySelector(".status-menu[data-ctrl]")?.remove();
+
+    const form = document.createElement("div");
+    form.className = "warbond-modal-content";
+
+    // — Text fields —
+    const titleInput   = addField(form, "Title *",     makeInput("text", existing?.title, "eg. Ironclad Democracy"));
+    const shortInput   = addField(form, "Short Title", makeInput("text", existing?.short, "Optional, eg. ODST"));
+    titleInput.maxLength = 80;
+    shortInput.maxLength = 20;
+
+    // — Type (button row, like the status picker) —
+    let typeValue = existing?.type || "Premium";
+    const typeRow = document.createElement("div");
+    typeRow.className = "warbond-modal-status-row";
+    WARBOND_TYPES.forEach(t => {
+        const btn = document.createElement("button");
+        btn.textContent = t;
+        btn.className   = `status-option${t === typeValue ? " active" : ""}`;
+        btn.addEventListener("click", () => {
+            typeValue = t;
+            typeRow.querySelectorAll(".status-option").forEach(b => b.classList.toggle("active", b === btn));
+        });
+        typeRow.appendChild(btn);
+    });
+    addField(form, "Type *", typeRow);
+
+    // Dates are stored as YYYY/MM/DD to match warbonds.json; date inputs use YYYY-MM-DD
+    const now   = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const releaseInput = addField(form, "Release Date *",
+        makeInput("date", existing ? existing.release.replace(/\//g, "-") : today));
+
+    const medalsInput = addField(form, "Total Medal Cost",
+        makeInput("number", existing?.["medals-aiu"], "Optional, medals to unlock everything"));
+    medalsInput.min = "0";
+
+    const aliasInput = addField(form, "Search Aliases",
+        makeInput("text", (existing?.aliases || []).join(", "), "Optional, comma separated"));
+
+    // — Cover image —
+    let coverValue = existing?.cover || "";
+
+    const coverBox = document.createElement("div");
+    coverBox.className = "cover-drop";
+    coverBox.tabIndex  = 0;
+
+    const coverUrl = makeInput("url", coverValue.startsWith("data:") ? "" : coverValue, "Paste an image link");
+
+    const fileInput = document.createElement("input");
+    fileInput.type   = "file";
+    fileInput.accept = "image/*";
+    fileInput.hidden = true;
+
+    const clearBtn = document.createElement("button");
+    clearBtn.className   = "status-option";
+    clearBtn.textContent = "Remove Image";
+
+    function updatePreview() {
+        coverBox.innerHTML = "";
+        clearBtn.hidden = !coverValue;
+        if (!coverValue) {
+            coverBox.textContent = "Optional // Click to upload, drop, or paste an image (Ctrl+V)";
+            return;
+        }
+        const img = document.createElement("img");
+        img.src = coverValue;
+        img.alt = "Cover preview";
+        img.addEventListener("error", () => { coverBox.textContent = "Image could not be loaded"; }, { once: true });
+        coverBox.appendChild(img);
+    }
+
+    async function useImageFile(file) {
+        if (!file || !file.type.startsWith("image/")) return;
+        try {
+            coverValue = await imageFileToDataUrl(file);
+            coverUrl.value = "";
+            updatePreview();
+        } catch {
+            coverBox.textContent = "Image could not be read";
+        }
+    }
+
+    coverUrl.addEventListener("input", () => {
+        coverValue = coverUrl.value.trim();
+        updatePreview();
+    });
+    coverBox.addEventListener("click", () => fileInput.click());
+    coverBox.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+    fileInput.addEventListener("change", () => { useImageFile(fileInput.files[0]); fileInput.value = ""; });
+    coverBox.addEventListener("dragover",  e => { e.preventDefault(); coverBox.classList.add("dragging"); });
+    coverBox.addEventListener("dragleave", () => coverBox.classList.remove("dragging"));
+    coverBox.addEventListener("drop", e => {
+        e.preventDefault();
+        coverBox.classList.remove("dragging");
+        useImageFile(e.dataTransfer.files[0]);
+    });
+    clearBtn.addEventListener("click", () => {
+        coverValue = "";
+        coverUrl.value = "";
+        updatePreview();
+    });
+
+    // Paste an image anywhere while the form is open. Text pastes
+    // into inputs behave normally. Listener removes itself once
+    // the form is gone, like the "/" search shortcut.
+    document.addEventListener("paste", function onPaste(e) {
+        if (!document.body.contains(form)) {
+            document.removeEventListener("paste", onPaste);
+            return;
+        }
+        const file = [...(e.clipboardData?.files || [])].find(f => f.type.startsWith("image/"));
+        if (file) {
+            e.preventDefault();
+            useImageFile(file);
+        }
+    });
+
+    addField(form, "Cover Image", coverBox);
+    const coverControls = document.createElement("div");
+    coverControls.className = "cover-controls";
+    coverControls.append(coverUrl, clearBtn, fileInput);
+    form.appendChild(coverControls);
+    updatePreview();
+
+    // — Error + save —
+    const error = document.createElement("p");
+    error.className = "form-error";
+
+    const saveBtn = document.createElement("button");
+    saveBtn.className   = "modal-close";
+    saveBtn.textContent = existing ? "Save Changes" : "Add Warbond";
+
+    form.append(error, saveBtn);
+
+    saveBtn.addEventListener("click", () => {
+        const title  = titleInput.value.trim();
+        const medals = medalsInput.value.trim();
+
+        const fail = msg => { error.textContent = msg; };
+
+        if (!title) return fail("Title is required.");
+        const taken = warbonds.some(w =>
+            w.title.toLowerCase() === title.toLowerCase() && w.title !== existing?.title);
+        if (taken) return fail("A Warbond with that title already exists.");
+        if (!releaseInput.value) return fail("Release date is required.");
+        if (medals && !/^\d+$/.test(medals)) return fail("Medal cost must be a whole number.");
+        if (coverValue && !/^(https?:|data:image\/)/i.test(coverValue)) {
+            return fail("Image link must start with http:// or https://");
+        }
+
+        const aliases = aliasInput.value.split(",").map(a => a.trim().toLowerCase()).filter(Boolean);
+        const item = {
+            title,
+            ...(shortInput.value.trim() && { short: shortInput.value.trim() }),
+            type:    typeValue,
+            release: releaseInput.value.replace(/-/g, "/"),
+            ...(aliases.length && { aliases }),
+            ...(coverValue && { cover: coverValue }),
+            ...(medals && { "medals-aiu": parseInt(medals, 10) }),
+        };
+
+        const list = getCustomWarbonds();
+        const index = existing ? list.findIndex(w => w.title === existing.title) : -1;
+        if (index >= 0) list[index] = item;
+        else            list.push(item);
+
+        try {
+            saveCustomWarbonds(list);
+        } catch {
+            return fail("Not enough storage for this image. Try a smaller image or an image link instead.");
+        }
+
+        // Progress is keyed by title, so carry it over on rename
+        // and keep medals spent within the (possibly new) total.
+        if (existing) moveProgress(existing.title, title, item["medals-aiu"]);
+
+        overlay.remove();
+        reloadWarbonds();
+    });
+
+    const overlay = window.showModal({
+        tag:        existing ? `Edit // ${existing.title}` : "New Warbond",
+        content:    form,
+        closeLabel: "Cancel",
+    });
+    titleInput.focus();
+}
+
+function moveProgress(oldTitle, newTitle, medalsTotal) {
+    if (oldTitle !== newTitle) {
+        if (liberationStatus[oldTitle]) liberationStatus[newTitle] = liberationStatus[oldTitle];
+        if (medalsSpent[oldTitle])      medalsSpent[newTitle]      = medalsSpent[oldTitle];
+        delete liberationStatus[oldTitle];
+        delete medalsSpent[oldTitle];
+    }
+    if (medalsTotal == null) delete medalsSpent[newTitle];
+    else if (medalsSpent[newTitle] > medalsTotal) medalsSpent[newTitle] = medalsTotal;
+
+    localStorage.setItem("liberationStatus", JSON.stringify(liberationStatus));
+    localStorage.setItem("medalsSpent",      JSON.stringify(medalsSpent));
+}
+
+function confirmDeleteCustom(item) {
+    window.showConfirm({
+        tag:          "Custom Warbond",
+        message:      `Delete "${item.title}" and its progress? This cannot be undone.`,
+        confirmLabel: "Delete",
+        onConfirm:    () => {
+            saveCustomWarbonds(getCustomWarbonds().filter(w => w.title !== item.title));
+            delete liberationStatus[item.title];
+            delete medalsSpent[item.title];
+            localStorage.setItem("liberationStatus", JSON.stringify(liberationStatus));
+            localStorage.setItem("medalsSpent",      JSON.stringify(medalsSpent));
+            reloadWarbonds();
+        },
     });
 }
 

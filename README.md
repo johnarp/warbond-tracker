@@ -19,6 +19,7 @@ Track your Helldivers 2 Warbond completion.
 
 - Mark Warbonds as Liberated, Liberating, or Unliberated
 - Track Warbonds using Medals
+- Add your own Warbonds if the site falls behind
 - Customize using multiple color or image themes
 - localStorage persistence with export, import, and clear
 

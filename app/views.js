@@ -187,6 +187,42 @@ window.showNotice = function({ tag = "Notice", message, label = "OK" } = {}) {
     window.showModal({ tag, content: p, closeLabel: label });
 };
 
+// --------------------------------------------------
+// WARBOND DATA
+// Official Warbonds come from warbonds.json. Users can
+// add their own (eg. ones released after the site stops
+// being updated); those live in localStorage under
+// "customWarbonds". Shared here so every view counts
+// the same list.
+// --------------------------------------------------
+window.WARBOND_TYPES = ["Standard", "Premium", "Legendary", "Essential"];
+
+window.getCustomWarbonds = function() {
+    return JSON.parse(localStorage.getItem("customWarbonds") || "[]");
+};
+
+// May throw if localStorage is full (eg. a very large uploaded image)
+window.saveCustomWarbonds = function(list) {
+    if (list.length) localStorage.setItem("customWarbonds", JSON.stringify(list));
+    else             localStorage.removeItem("customWarbonds");
+};
+
+// Returns official + custom Warbonds. Custom entries are
+// flagged with custom: true. A custom Warbond whose title
+// matches an official one is dropped, so once the official
+// version is added its progress carries over (both are
+// keyed by title) and there is no duplicate card.
+window.loadWarbonds = async function() {
+    const official = await fetch("./app/warbonds.json").then(r => r.json());
+    const officialTitles = new Set(official.map(w => w.title.toLowerCase()));
+
+    const custom = getCustomWarbonds();
+    const kept   = custom.filter(w => !officialTitles.has(w.title.toLowerCase()));
+    if (kept.length !== custom.length) saveCustomWarbonds(kept);
+
+    return [...official, ...kept.map(w => ({ ...w, custom: true }))];
+};
+
 applyTheme(localStorage.getItem("theme") || "helldivers");
 setCrt(localStorage.getItem("crt")         === "1"); // default: off
 setOled(localStorage.getItem("oled")       === "1"); // default: off
